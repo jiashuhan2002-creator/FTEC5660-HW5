@@ -188,4 +188,4 @@ python3 make_report.py                  # redraws the chart and fills this secti
 
 ## Reflection (Task 3)
 
-[`reflection.pdf`](reflection.pdf) — *The Optimizer and the Analyst: six working guidelines for human–AI collaboration* (2 pages).
+[`reflection.pdf`](reflection.pdf) — a plain-text reflection on the Homework 5 loop (1 page, 239 words); plain text also in [`reflection.txt`](reflection.txt).

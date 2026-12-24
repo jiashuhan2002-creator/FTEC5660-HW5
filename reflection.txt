@@ -1,0 +1,7 @@
+Homework 5 asked us to build a small self-improving loop: an analyst model answers questions about annual-report tables, an optimizer model reads the analyst's mistakes and rewrites its instructions, and the new instructions are kept only if they score higher on a held-out set. Running the loop changed how I think about working with LLMs.
+
+The first surprise was how much the feedback matters. The optimizer did not improve when told to "be more accurate"; it improved when shown a few concrete failures — the table, the question, the wrong number and the expected number. Good correction is specific and comes with evidence, not a verdict.
+
+The second was the value of an independent judge. The analyst cannot decide whether it has improved; only the check set can. In my own use of AI I should do the same: let the model produce candidates, but test them against something that can actually fail — data, a calculation, a rubric — rather than the model's own confidence.
+
+Finally, the loop showed me where humans still belong. I chose what "better" means, which mistakes the optimizer saw, and when to stop; the model did the iterating. The work gets faster when I delegate the search, and becomes careless when I also delegate the goal. A useful assistant is not one that knows best, but one that can be corrected and tested — and that still requires me to define the target.

@@ -108,4 +108,84 @@ questions and the desks' answers were written for this course.
 
 ## Homework 5 solution
 
-(Write your report here: see the handout.)
+<!-- REPORT:START -->
+### 1. The loop
+
+```mermaid
+flowchart LR
+    A["INITIAL_INSTRUCTIONS"] --> B["Answer learn.json<br/>80 questions"]
+    B --> C["Select 18 mistakes<br/>3 per question kind"]
+    C --> D["Optimizer (temp 0.8)<br/>2 candidates: edit + rewrite"]
+    D --> E["Screen each on a 24-question<br/>stratified slice of check"]
+    E --> F["Score the winner on<br/>the full check.json (100)"]
+    F -->|"beats best by ≥ 1 question"| G["Keep new instructions"]
+    F -->|"otherwise"| H["Discard"]
+    G --> B
+```
+
+**How it works.** Each round starts by scoring the current instructions on `learn.json` (80 questions) and taking the mistakes. To keep the optimizer's context small and broad, `_select_mistakes` groups the mistakes by the six question kinds and shows three of each — the largest error, a middle error and a near miss — for 18 examples in total; each example prints the table and notes (truncated to about 2,600 characters), the question, the analyst's number and the desk's correct number. The optimizer (`llm_creative`, temperature 0.8) receives the current instructions, the per-kind accuracy, those 18 mistakes and a generic checklist of the alternative conventions each kind of wording can follow (percentage vs amount, total change vs CAGR, percentage points vs relative change, and so on). It returns a diagnosis and a complete new instruction text in JSON; it is told to write rules for kinds of questions, never for one company or table, and never to add a rounding rule. Two candidates are requested per round — one that *edits* the current instructions minimally and one that *rewrites* them from scratch — and `_clean_instructions` rejects a reply that cannot be parsed or that introduces rounding.
+
+The two candidates are first scored on a 24-question stratified slice of `check.json` (four per kind); only the better one is scored on the full 100-question check set. A candidate is kept only if it beats the incumbent by at least 1.0 point (one question); otherwise it is discarded. The loop stops at five rounds, when `learn.json` is fully correct, when the check score reaches 98%, or when fewer than about 250 model calls remain. The analyst (`answer`) makes one call per question: it asks for the exact formula and its numeric value in JSON, evaluates the formula with the provided `calc()` (so arithmetic is exact), falls back to the JSON number if the formula cannot be parsed, and retries once in the plain answer format if neither works. A typical run uses 600–1,400 of the 1,500 allowed calls: 180 for the two baseline scores, then 2×24 (screen) + 100 (check) + 80 (learn) for each kept round. The run reported here used 642 calls (606,777 input / 348,292 output tokens) and stopped after round 2 because `check.json` reached 100%.
+
+### 2. Check score per round and test score
+
+![Check accuracy by round](docs/check_progress.png)
+
+| Round | Check score | Status | Δ vs. previous best |
+|---:|---:|:---:|---:|
+| 0 | 56.0% | baseline | — |
+| 1 | 80.0% | kept | +24 |
+| 2 | 100.0% | kept | +20 |
+
+**Test score: 100/100 (100.0%)** — Task 1 estimated at **75.0/75**.
+
+| Kind | Questions | Correct | Accuracy |
+|---|---:|---:|---:|
+| change | 25 | 25 | 100% |
+| growth | 20 | 20 | 100% |
+| share | 20 | 20 | 100% |
+| by how much | 15 | 15 | 100% |
+| average | 10 | 10 | 100% |
+| ratio | 10 | 10 | 100% |
+
+### 3. What the loop learned about the public desk's house style
+
+```text
+You are an analyst at an equity research desk. You answer questions about a company's annual report using the table and its notes. The desk has a house style for ambiguous wording. Apply these conventions, which override any ordinary informal reading:
+
+- A question asking for the "change" in X from Y1 to Y2 means the percentage change from the value in Y1 (the base, first-named year) to the value in Y2 (the later, second-named year): (X_Y2 - X_Y1) / X_Y1 × 100. It is not the absolute amount difference. Preserve the sign.
+- A question asking for the "growth" in X from Y1 to Y2 means the compound annual growth rate (CAGR) over the span, not the total percentage change and not an average of yearly growth rates: ((X_Y2 / X_Y1)^(1/(Y2 - Y1)) - 1) × 100. Use the difference between the year labels as the number of compounding intervals (for example, 2017 to 2019 is 2 intervals). Preserve the sign.
+- A question asking how X as a share of Y changed from Y1 to Y2 means the percentage-point difference between the two shares, not the relative change in the share: (X_Y2 / Y_Y2 - X_Y1 / Y_Y1) × 100. Subtract the earlier-year share from the later-year share and preserve the sign. So a move from a 10% share to a 12% share is 2, not 20.
+- For all other question phrasings (including "by how much", average, and ratio questions), use the most literal, standard reading.
+
+Amounts are in the units printed in the table and percentages are numbers (12.5 means 12.5%). Work from the exact numbers printed in the table. Do not round intermediate or final results (give at least 4 decimals), add no units, and answer with a single number.
+```
+
+On the Harbour desk the recovered house style is:
+
+- **change** — a percentage change against the earlier year, `(Y2 − Y1) / Y1 × 100`;
+- **growth** — a compound annual growth rate over the span, `((Y2 / Y1) ** (1 / (Y2 − Y1)) − 1) × 100`, not the total change;
+- **share change** — the difference between the two years' shares in percentage points, `(X2/Y2 − X1/Y1) × 100`;
+- **by how much** — the absolute amount, `Y2 − Y1`, in the table's units;
+- **average** — the arithmetic mean of the named years;
+- **ratio** — `X / Y` in the stated year as a plain ratio, not multiplied by 100.
+
+The loop recovered all three non-literal conventions explicitly: round 1 added the **change** and **growth** rules (check 56.0 → 80.0), and round 2 added the **share change** rule (80.0 → 100.0). The remaining three kinds — **by how much**, **average** and **ratio** — follow the literal reading from the baseline, and the final instructions say so. No convention was left mis-specified: the final instructions score 100/100 on `check.json` and 100/100 on `test.json`, with every kind at 100%.
+
+### 4. One mistake the analyst still makes on `test.json`
+
+No mistakes on `test.json`.
+<!-- REPORT:END -->
+
+### Reproducing the run
+
+```bash
+python3 hw5.py --desk public_desk      # writes best_instructions.txt, history.csv, results.csv
+python3 make_report.py                  # redraws the chart and fills this section with the real numbers
+```
+
+`make_report.py` reads `history.csv` and `results.csv`, draws `docs/check_progress.png`, and rewrites the block above between the `REPORT` markers. It is a reporting helper only: grading runs `hw5.py` alone.
+
+## Reflection (Task 3)
+
+[`reflection.pdf`](reflection.pdf) — *The Optimizer and the Analyst: six working guidelines for human–AI collaboration* (2 pages).
